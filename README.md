@@ -1,22 +1,31 @@
-# Software Estimation API
+# Stride API
 
-API REST para estimar software. Spring MVC (no reactivo) con PostgreSQL y migraciones Flyway.
+Backend REST de **Stride** (Intecx) para estimación ágil de software, gestión de backlog, cálculo de costos por perfil técnico, análisis de riesgos con IA y exportación de reportes. Construido con Spring Boot 4, Java 25, PostgreSQL y migraciones Flyway.
 
-| Tecnología          | Versión |
-| ------------------- | ------- |
-| Java                | 25      |
-| Spring Boot         | 4.1.1   |
-| PostgreSQL          | 13+     |
-| Flyway              | gestionado por Spring Boot |
-| springdoc (Swagger) | 3.1.0   |
+---
+
+## Stack tecnológico
+
+| Tecnología | Versión |
+| --- | --- |
+| Java (JDK) | `25` |
+| Spring Boot | `4.1.1` (WebMVC, Data JPA, Security, Validation, Mail, WebFlux `WebClient`) |
+| PostgreSQL | `17` (esquema `in_scope`) |
+| Flyway | Gestionado por Spring Boot (`flyway-database-postgresql`) |
+| springdoc OpenAPI (Swagger) | `3.1.0` |
+| OpenPDF / Apache POI | `2.0.3` / `5.4.1` (reportes PDF y Excel) |
+
+---
 
 ## Requisitos
 
-- JDK 25 (`java -version` debe mostrar 25). Con otra versión no compila.
-- PostgreSQL en marcha con una base vacía.
-- No hace falta instalar Maven: el proyecto trae `mvnw` / `mvnw.cmd`.
+* **JDK 25** (`java -version` debe mostrar `25`).
+* **PostgreSQL** en ejecución con una base de datos vacía (o Docker en producción).
+* No requiere Maven instalado: el proyecto incluye `mvnw` / `mvnw.cmd`.
 
-## Arranque
+---
+
+## Arranque local
 
 1. Crear la base de datos (una sola vez):
 
@@ -24,7 +33,13 @@ API REST para estimar software. Spring MVC (no reactivo) con PostgreSQL y migrac
 CREATE DATABASE in_scope_db;
 ```
 
-2. Levantar la API desde esta carpeta:
+2. Configurar variables locales copiando la plantilla:
+
+```bash
+cp .env.example .env
+```
+
+3. Levantar la API (perfil `dev` por defecto):
 
 ```bash
 # Linux / macOS
@@ -34,112 +49,131 @@ CREATE DATABASE in_scope_db;
 .\mvnw.cmd spring-boot:run
 ```
 
-Al arrancar, Flyway crea el esquema `in_scope` con todas las tablas (`V1__schema.sql`) y los datos iniciales (`V2__seed.sql`). Solo hay esas dos migraciones.
+Al iniciar, Flyway ejecuta `V1__schema.sql` (esquema `in_scope` y tablas) y `V2__seed.sql` (roles, permisos y usuario administrador inicial).
 
-La API queda en [http://localhost:8080](http://localhost:8080).
+| URL | Descripción |
+| --- | --- |
+| [http://localhost:8080](http://localhost:8080) | Base URL local |
+| [http://localhost:8080/api/swagger-ui.html](http://localhost:8080/api/swagger-ui.html) | Documentación interactiva Swagger UI |
+| [http://localhost:8080/api/v3/api-docs](http://localhost:8080/api/v3/api-docs) | Especificación OpenAPI |
 
-| URL                                                                 | Qué es                    |
-| ------------------------------------------------------------------- | ------------------------- |
-| [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html) | Documentación interactiva |
-| [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs)         | Especificación OpenAPI    |
+---
 
-## Perfiles y secretos
+## Perfiles y variables de entorno
 
-| Perfil | Uso | Secretos |
-| :--- | :--- | :--- |
-| `dev` (default) | Local | Archivo `.env` (ver `.env.example`) |
-| `prod` | Azure | Azure Key Vault + Managed Identity |
+| Perfil | Uso | Origen de variables |
+| --- | --- | --- |
+| `dev` (default) | Desarrollo local | Archivo `.env` o variables de entorno |
+| `prod` | Producción (VPS Docker) | Variables de entorno inyectadas desde **GitHub Secrets** (sin `.env` en servidor) |
 
-```bash
-# Local
-cp .env.example .env
-./mvnw spring-boot:run
+### Variables requeridas
 
-# Azure / producción
-export SPRING_PROFILES_ACTIVE=prod
-export AZURE_KEYVAULT_ENDPOINT=https://<tu-vault>.vault.azure.net/
-java -jar target/stride-api-0.0.1.jar
-```
+| Variable | Descripción |
+| --- | --- |
+| `SPRING_DATASOURCE_URL` | JDBC URL de PostgreSQL (ej. `jdbc:postgresql://stride-db:5432/stride` en Docker) |
+| `SPRING_DATASOURCE_USERNAME` | Usuario de PostgreSQL |
+| `SPRING_DATASOURCE_PASSWORD` | Contraseña de PostgreSQL |
+| `SPRING_MAIL_USERNAME` | Correo SMTP (Gmail TLS puerto 587) |
+| `SPRING_MAIL_PASSWORD` | Contraseña de aplicación SMTP |
+| `IN_SCOPE_JWT_SECRET` | Secreto para firma de tokens JWT |
+| `IN_SCOPE_CORS_ALLOWED_ORIGINS` | Origen permitido para CORS (ej. `https://stride.intecx.com.pe`) |
+| `IN_SCOPE_BUNNY_ACCESS_KEY` | API key de BunnyCDN Storage |
+| `AI_SERVICE_URL` | URL del microservicio `stride-ai` (default `http://localhost:8000`; en Docker `http://stride-ai:8000`) |
 
-### Secretos a crear en Key Vault (prod)
-
-| Nombre en Key Vault | Propiedad Spring |
-| :--- | :--- |
-| `spring-datasource-url` | `spring.datasource.url` |
-| `spring-datasource-username` | `spring.datasource.username` |
-| `spring-datasource-password` | `spring.datasource.password` |
-| `spring-mail-username` | `spring.mail.username` |
-| `spring-mail-password` | `spring.mail.password` |
-| `in-scope-jwt-secret` | `in-scope.jwt.secret` |
-| `in-scope-cors-allowed-origins` | `in-scope.cors.allowed-origins` |
-| `in-scope-bunny-access-key` | `in-scope.bunny.access-key` |
-
-En la VM/App Service solo defines:
-- `SPRING_PROFILES_ACTIVE=prod`
-- `AZURE_KEYVAULT_ENDPOINT=https://<vault>.vault.azure.net/`
-
-Activa **Managed Identity** en la VM/App Service y asígnale rol **Key Vault Secrets User** (Get/List) sobre el vault.
-
-Host/zone de Bunny y expiración JWT están en `application.yaml` (no van al vault).
+---
 
 ## Usuario inicial
 
-El seed crea un administrador:
+Creado por `V2__seed.sql`:
 
-| Campo      | Valor                    |
-| ---------- | ------------------------ |
-| Correo     | `jcvargas.dev@gmail.com` |
-| Contraseña | `admin123`               |
-| Rol        | Administrador            |
+| Campo | Valor |
+| --- | --- |
+| Correo | `jcvargas.dev@gmail.com` |
+| Contraseña | `admin123` |
+| Rol | Administrador |
 
-Cambiar la contraseña antes de cualquier despliegue real.
+---
+
+## Módulos y controladores REST
+
+* `AuthController` — Login JWT, refresh token, logout y recuperación de contraseña por OTP
+* `UserController` — Administración de usuarios, avatares, invitaciones OTP y responsables (`/api/v1/users/responsibles`)
+* `RoleController` — Consulta de roles y permisos RBAC
+* `TechnicalProfileController` — Perfiles técnicos, CER y listado activo (`/api/v1/profiles/active`)
+* `ProjectController` — Gestión de proyectos, estados e historial de transiciones
+* `UserStoryController` & `TaskController` — Backlog, reordenamiento, generación automática de código (`HU-XXX`) y asignación de perfiles
+* `SprintConfigController` & `ProjectEstimationController` — Configuración de sprint, story points, horas y cálculo de tiempo
+* `ProjectCostController` — Desglose de costos por tarea y perfil técnico
+* `RiskConfigController` & `AiEstimationController` — Riesgo, contingencia y comunicación con `stride-ai`
+* `ReportController` & `DashboardController` — Snapshots, PDF (OpenPDF), Excel (POI) y métricas del dashboard
+* `HealthController` — Verificación de estado de la API
+
+---
 
 ## Comandos útiles
 
 ```bash
-./mvnw compile            # compilar
-./mvnw clean package      # generar el jar en target/
-./mvnw test               # tests (necesitan base de datos disponible)
+./mvnw compile          # Compilar código fuente
+./mvnw test-compile     # Compilar código y pruebas
+./mvnw test             # Ejecutar pruebas unitarias
+./mvnw clean package    # Generar JAR en target/inscope-api-1.0.0.jar
 ```
 
-`.mvn/jvm.config` silencia los avisos de `sun.misc.Unsafe` que Lombok emite en JDK 25. No requiere nada más.
+*(Nota: `.mvn/jvm.config` configura opciones de JVM para Lombok en JDK 25).*
 
-## Estructura
+---
+
+## Estructura del proyecto
 
 ```text
-src/main/java/com/intecx/inscope/
-  InScopeApplication.java         Punto de entrada
-  rest/           Controladores REST (reciben la petición y delegan al servicio)
-  service/        Interfaces de negocio (+ impl/ y support/ para helpers)
-  repository/     Repositorios Spring Data JPA (extienden JpaSpecificationExecutor para listados)
-  entity/         Entidades JPA (una por tabla)
-  enumeration/    Enums del dominio (espejo de los tipos enumerados de PostgreSQL)
-  dto/
-    request/      Cuerpos de entrada
-    response/     Cuerpos de salida
-  mapper/         Conversión entidad ↔ DTO
-  util/           Utilidades sueltas sin dependencia del dominio
-  common/         Paginación y filtros genéricos (QueryRequest, QueryFields, QuerySupport, ...)
-  exception/      Excepciones REST, ErrorResponse y GlobalExceptionHandler
-  config/         CORS (WebConfig) y OpenAPI (OpenApiConfig)
+src/main/java/com/intecx/stride/
+├── StrideApplication.java    # Punto de entrada
+├── common/                   # Paginación y filtros dinámicos (QueryRequest, QuerySupport, ...)
+├── config/                   # Seguridad, CORS, OpenAPI, Bunny, AiClientConfig (WebClient) y JPA Auditing
+├── dto/                      # Contratos request/, response/ y ai/
+├── entity/                   # Entidades JPA del esquema in_scope
+├── enumeration/              # Enums de dominio sincronizados con PostgreSQL
+├── exception/                # Excepciones de negocio y GlobalExceptionHandler
+├── mapper/                   # Conversión entidad ↔ DTO
+├── repository/               # Repositorios Spring Data JPA (+ JpaSpecificationExecutor)
+├── rest/                     # Controladores REST
+├── security/                 # Filtro JWT, proveedor de tokens y UserPrincipal
+├── service/                  # Interfaces de negocio, impl/ y support/ (PDF, Excel, costos, Bunny)
+└── util/                     # Utilidades generales
 
 src/main/resources/
-  application.yaml
-  db/migration/   V1__schema.sql (esquema completo) y V2__seed.sql (roles, permisos y admin)
-  templates/email/  Plantillas FreeMarker (layout, otp, invitation, welcome)
-  logo/             Logos (intecx-dark-logo.png embebido en correos)
-
-src/test/java/    Pruebas (por ahora solo EstimationApiApplicationTests)
-docs/             Documentación detallada
-.mvn/             Wrapper de Maven y jvm.config
+├── application.yaml          # Configuración base
+├── application-dev.yaml      # Perfil local
+├── application-prod.yaml     # Perfil producción (VPS)
+├── db/migration/             # V1__schema.sql y V2__seed.sql
+├── fonts/                    # Fuentes Inter para generación de PDF
+├── logo/                     # Logos corporativos (correos y PDF)
+└── templates/email/          # Plantillas FreeMarker (layout, otp, invitation, welcome)
 ```
 
-Flujo de una petición: `rest` → `service` → `repository` → base de datos, con `dto` entrando y saliendo y `mapper` convirtiendo entre `entity` y `dto`. Si algo falla, `exception` lo convierte en la respuesta de error uniforme.
+---
 
-Hoy solo hay código en `common`, `exception` y `config`, además del esquema y el seed. El resto de carpetas están listas y se llenan por recurso.
+## Despliegue y CI/CD
 
-## Docs
+El workflow [ci-cd.yml](.github/workflows/ci-cd.yml) se ejecuta automáticamente al hacer `push` a `main`:
 
-- Paginación y filtros: `docs/pagination.md`
-- Errores: `docs/errors.md`
-- Convenciones del agente: `AGENTS.md`
+1. **Compilación y pruebas:** `./mvnw -B package` con Java 25.
+2. **Seguridad:** Análisis estático con **CodeQL v4** (`java-kotlin`).
+3. **Imagen Docker:** Build multi-stage (`Dockerfile`) y publicación en GitHub Container Registry (`ghcr.io`).
+4. **Despliegue en VPS:** Vía SSH en la red Docker `stride-net`, asegurando la instancia de PostgreSQL `stride-db` (`postgres:17-alpine`) y levantando `stride-api` en `127.0.0.1:8085:8080` detrás de Nginx (`https://stride.intecx.com.pe/api/`).
+
+Se incluye [docker-compose.prod.yml](docker-compose.prod.yml) como plantilla de respaldo para despliegue manual completo (`stride-db`, `stride-ai`, `stride-api`, `stride-client`).
+
+### Secrets requeridos en GitHub
+* `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY`, `GHCR_TOKEN`
+* `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`
+* `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`
+* `IN_SCOPE_JWT_SECRET`, `IN_SCOPE_CORS_ALLOWED_ORIGINS`, `IN_SCOPE_BUNNY_ACCESS_KEY`
+
+---
+
+## Documentación adicional
+
+* Paginación y filtros: [docs/pagination.md](docs/pagination.md)
+* Manejo de errores: [docs/errors.md](docs/errors.md)
+* Convenciones del proyecto: [AGENTS.md](AGENTS.md)
